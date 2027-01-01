@@ -29,6 +29,21 @@ pub struct StarMesh {
     pub star: Star,
 }
 
+impl StarMesh {
+    /// Radius of the sphere with the same volume, in units of the separation.
+    /// Only meaningful for a closed mesh, so not for half of a contact binary.
+    pub fn volume_radius(&self) -> f64 {
+        let x0 = match self.star {
+            Star::Primary => 0.0,
+            Star::Secondary => 1.0,
+        };
+        let volume = self.elements.iter().map(|e| {
+            ((e.pos.x - x0) * e.normal.x + e.pos.y * e.normal.y + e.pos.z * e.normal.z) * e.area
+        }).sum::<f64>() / 3.0;
+        (3.0 * volume / (4.0 * PI)).cbrt()
+    }
+}
+
 /// Build surface mesh for a Roche-distorted star (detached case).
 pub fn build_mesh(
     q: f64,
