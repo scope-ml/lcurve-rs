@@ -53,7 +53,7 @@ pub fn compute_lightcurve(
         },
     };
 
-    let gd_exp = if params.t_eff1 > 7500.0 { 0.25 } else { 0.08 };
+    let gd_exp = params.gravity_darkening();
     let albedo = if params.t_eff1 > 7500.0 { 1.0 } else { 0.5 };
 
     // Build passband surface brightness lookup table
@@ -137,7 +137,7 @@ pub fn compute_lightcurve_multiband(
         },
     };
 
-    let gd_exp = if params.t_eff1 > 7500.0 { 0.25 } else { 0.08 };
+    let gd_exp = params.gravity_darkening();
     let albedo = if params.t_eff1 > 7500.0 { 1.0 } else { 0.5 };
 
     let ff1 = match params.eb_type { EBType::Contact => 1.0, _ => params.fillout1 };
