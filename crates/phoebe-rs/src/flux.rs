@@ -83,7 +83,9 @@ fn eclipse_mode() -> EclipseAcc {
 /// * `eclipser_fillout` — filling factor of the eclipsing star
 /// * `t_eff` — effective temperature of the emitting star
 /// * `t_eff_companion` — temperature of the companion (for reflection)
+/// * `companion_radius` — companion's volume radius in units of the separation (for reflection)
 /// * `ld_coeff` — limb darkening coefficient (linear law)
+/// * `ld_companion` — limb darkening coefficient of the companion (for reflection)
 /// * `gravity_darkening` — gravity darkening exponent
 /// * `reflection_albedo` — reflection/irradiation albedo (0 = none, 1 = full)
 pub fn star_flux(
@@ -94,7 +96,9 @@ pub fn star_flux(
     eclipser_fillout: f64,
     t_eff: f64,
     t_eff_companion: f64,
+    companion_radius: f64,
     ld_coeff: f64,
+    ld_companion: f64,
     gravity_darkening: f64,
     reflection_albedo: f64,
     sb_table: &SBTable,
@@ -108,9 +112,9 @@ pub fn star_flux(
         Star::Secondary => Vec3::new(1.0, 0.0, 0.0),
     };
 
-    let sb_companion = sb_table.eval(t_eff_companion);
-    let sb_self = sb_table.eval(t_eff);
-    let l_ratio = if sb_self > 0.0 { sb_companion / sb_self } else { 0.0 };
+    // Intensity of a diffuse reflector facing the companion at unit distance.
+    let reflected_unit = reflection_albedo * sb_table.eval(t_eff_companion)
+        * (1.0 - ld_companion / 3.0) * companion_radius * companion_radius;
 
     let eclipse_acc = match eclipse_mode() {
         EclipseAcc::Fixed => 0.05,
@@ -157,7 +161,7 @@ pub fn star_flux(
         let sb = sb_table.eval(t_local) * ld;
 
         // Reflection effect
-        let reflection_boost = if reflection_albedo > 0.0 {
+        let sb_reflected = if reflected_unit > 0.0 {
             let dx = companion_centre.x - elem.pos.x;
             let dy = companion_centre.y - elem.pos.y;
             let dz = companion_centre.z - elem.pos.z;
@@ -166,7 +170,7 @@ pub fn star_flux(
                 let dist = dist_sq.sqrt();
                 let cos_irr = (elem.normal.x * dx + elem.normal.y * dy + elem.normal.z * dz) / dist;
                 if cos_irr > 0.0 {
-                    reflection_albedo * l_ratio * cos_irr * elem.area / (4.0 * std::f64::consts::PI * dist_sq)
+                    reflected_unit * cos_irr / dist_sq
                 } else {
                     0.0
                 }
@@ -177,7 +181,7 @@ pub fn star_flux(
             0.0
         };
 
-        flux += sb * elem.area * cos_gamma + reflection_boost * sb_self;
+        flux += (sb + sb_reflected) * elem.area * cos_gamma;
     }
 
     flux
