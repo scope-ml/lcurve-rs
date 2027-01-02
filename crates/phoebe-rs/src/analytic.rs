@@ -38,6 +38,12 @@ fn circle_overlap(ra: f64, rb: f64, d: f64) -> f64 {
     ra * ra * (a - a.sin() * a.cos()) + rb * rb * (b - b.sin() * b.cos())
 }
 
+/// Leading-order ellipsoidal coefficient (Morris & Naftilan 1993), for linear
+/// limb darkening `u` and a bolometric gravity darkening exponent `beta`.
+fn ellipsoidal_coefficient(u: f64, beta: f64) -> f64 {
+    0.15 * (15.0 + u) * (1.0 + 4.0 * beta) / (3.0 - u)
+}
+
 /// Compute a fast analytic binary light curve.
 ///
 /// Supports both contact and detached systems. For contact binaries,
@@ -47,6 +53,8 @@ fn circle_overlap(ra: f64, rb: f64, d: f64) -> f64 {
 ///
 /// This is suitable for rapid MCMC exploration. For publication-quality
 /// fits, use the numerical Roche mesh model (`compute_lightcurve`).
+/// The ellipsoidal term is leading order: within about 25% of PHOEBE for
+/// detached stars, but only about 55% of its amplitude for contact binaries.
 ///
 /// Parameters in `EBParams`:
 /// - `q`: mass ratio M2/M1
@@ -82,12 +90,11 @@ pub fn compute_analytic(params: &EBParams, phases: &[f64]) -> AnalyticLC {
         };
     }
 
-    // Ellipsoidal variation coefficients
-    // Scale with fillout^3 — detached stars are less tidally distorted
-    let f1_eff = params.fillout1.min(1.0);  // cap at 1.0 for ellipsoidal
-    let f2_eff = params.fillout2.min(1.0);
-    let tau1 = 0.15 * r1.powi(3) * q * incl.sin().powi(2) * f1_eff.powi(2);
-    let tau2 = 0.15 * r2.powi(3) * (1.0 / q) * incl.sin().powi(2) * f2_eff.powi(2);
+    // Each star's amplitude goes as (R/a)^3 times the companion's relative mass.
+    let beta = params.gravity_darkening();
+    let sin2_i = incl.sin().powi(2);
+    let tau1 = ellipsoidal_coefficient(ld1, beta) * r1.powi(3) * q * sin2_i;
+    let tau2 = ellipsoidal_coefficient(ld2, beta) * r2.powi(3) / q * sin2_i;
     let ellip_amp = (tau1 * l1 + tau2 * l2) / l_total;
 
     let mut flux = Vec::with_capacity(phases.len());
@@ -135,7 +142,8 @@ mod tests {
 
     #[test]
     fn test_analytic_symmetric() {
-        let params = EBParams::contact(1.0, 90.0);
+        let mut params = EBParams::contact(1.0, 90.0);
+        params.t_eff2 = params.t_eff1;
         let phases: Vec<f64> = (0..100).map(|i| i as f64 / 100.0).collect();
         let lc = compute_analytic(&params, &phases);
         // q=1, equal temps → eclipses should be symmetric
@@ -154,6 +162,29 @@ mod tests {
         for &f in &lc.flux {
             assert!(f > 0.8 && f < 1.2,
                     "low inclination should give near-unity flux, got {}", f);
+        }
+    }
+
+    /// Amplitudes of the cos(2θ) term from PHOEBE 2.4 (T = 6000 and 5700 K,
+    /// u = 0.5, beta = 0.08), for stars of radius r1 and r2 that do not eclipse.
+    #[test]
+    fn test_ellipsoidal_amplitude_matches_phoebe() {
+        for (q, incl, r1, r2, phoebe) in [
+            (0.5, 40.0, 0.20, 0.20, 0.00500),
+            (0.5, 40.0, 0.30, 0.22, 0.00875),
+        ] {
+            let mut params = EBParams::detached(
+                q, incl, r1 / eggleton_roche(1.0 / q), r2 / eggleton_roche(q));
+            params.t_eff1 = 6000.0;
+            params.t_eff2 = 5700.0;
+            let n = 64;
+            let phases: Vec<f64> = (0..n).map(|i| i as f64 / n as f64).collect();
+            let lc = compute_analytic(&params, &phases);
+            let amp = -2.0 / n as f64 * phases.iter().zip(&lc.flux)
+                .map(|(p, f)| f * (4.0 * std::f64::consts::PI * p).cos())
+                .sum::<f64>();
+            assert!((amp / phoebe - 1.0).abs() < 0.1,
+                    "q={q}, r1={r1}: amplitude {amp:.5}, PHOEBE gives {phoebe:.5}");
         }
     }
 

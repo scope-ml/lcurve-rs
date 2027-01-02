@@ -82,6 +82,11 @@ impl EBParams {
         }
     }
 
+    /// Gravity darkening exponent (T ∝ g^beta): convective or radiative envelope.
+    pub(crate) fn gravity_darkening(&self) -> f64 {
+        if self.t_eff1 > 7500.0 { 0.25 } else { 0.08 }
+    }
+
     /// Validate parameters.
     pub fn validate(&self) -> Result<(), crate::PhoebeError> {
         if self.q <= 0.0 || self.q > 10.0 {
